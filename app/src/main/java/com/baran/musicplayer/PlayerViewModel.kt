@@ -19,6 +19,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,8 +78,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         controller?.let { positionMs = it.currentPosition.coerceAtLeast(0L) }
     }
 
-    fun loadLibrary() {
+    fun loadLibrary(force: Boolean = false) {
         if (loading) return
+        if (!force && tracks.isNotEmpty()) return
         loading = true
         viewModelScope.launch {
             try {
@@ -105,7 +108,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             )
             .build()
 
-    /** Starts [list] from [index]; the whole list becomes the queue so next/previous work. */
+    private var queueJob: Job? = null
+
+    /**
+     * Starts [list] from [index]. Only a small window around the song goes to the player at first so
+     * the tap feels instant; the rest of the list is added in small batches right after, so next and
+     * previous still cover the whole list.
+     */
     fun play(list: List<Track>, index: Int) {
         val c = controller ?: return
         if (index !in list.indices) return
@@ -113,9 +122,32 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             togglePlay()
             return
         }
-        c.setMediaItems(list.map { toItem(it) }, index, 0L)
+        queueJob?.cancel()
+        val start = maxOf(0, index - 10)
+        val end = minOf(list.size, index + 40)
+        c.setMediaItems(list.subList(start, end).map { toItem(it) }, index - start, 0L)
         c.prepare()
         c.play()
+        if (start == 0 && end == list.size) return
+        queueJob = viewModelScope.launch {
+            delay(400)
+            // songs after the window, in order
+            var pos = end
+            while (pos < list.size) {
+                val to = minOf(list.size, pos + 100)
+                c.addMediaItems(list.subList(pos, to).map { toItem(it) })
+                pos = to
+                delay(60)
+            }
+            // songs before the window: insert the nearest block first, at the very front
+            var upto = start
+            while (upto > 0) {
+                val from = maxOf(0, upto - 100)
+                c.addMediaItems(0, list.subList(from, upto).map { toItem(it) })
+                upto = from
+                delay(60)
+            }
+        }
     }
 
     fun togglePlay() {

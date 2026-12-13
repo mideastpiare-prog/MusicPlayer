@@ -56,6 +56,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 private val Bg = Color(0xFF0F1115)
@@ -95,11 +97,18 @@ private fun isIgnoringBattery(ctx: Context): Boolean {
 /* ---------- artwork ---------- */
 
 private val artCache = LruCache<String, ImageBitmap>(80)
+private val noArt = java.util.Collections.synchronizedSet(HashSet<String>())
+private val artGate = Semaphore(3) // at most 3 covers are read at the same time
 
 private suspend fun loadArt(ctx: Context, t: Track, px: Int): ImageBitmap? = withContext(Dispatchers.IO) {
     val key = "${t.id}_$px"
     val cached = artCache.get(key)
     if (cached != null) return@withContext cached
+    if (key in noArt) return@withContext null
+    artGate.withPermit { readArt(ctx, t, px, key) }
+}
+
+private fun readArt(ctx: Context, t: Track, px: Int, key: String): ImageBitmap? {
     val bmp: Bitmap? = try {
         if (Build.VERSION.SDK_INT >= 29) {
             ctx.contentResolver.loadThumbnail(t.uri, Size(px, px), null)
@@ -111,8 +120,8 @@ private suspend fun loadArt(ctx: Context, t: Track, px: Int): ImageBitmap? = wit
         null
     }
     val img = bmp?.asImageBitmap()
-    if (img != null) artCache.put(key, img)
-    img
+    if (img != null) artCache.put(key, img) else noArt.add(key)
+    return img
 }
 
 @Composable
@@ -166,7 +175,6 @@ private fun PlayerApp(vm: PlayerViewModel = viewModel()) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) {
                 ignoringBattery = isIgnoringBattery(ctx)
-                if (hasAudio) vm.loadLibrary()
             }
         }
         lifecycle.addObserver(obs)
@@ -194,10 +202,20 @@ private fun PlayerApp(vm: PlayerViewModel = viewModel()) {
 
     Box(Modifier.fillMaxSize().background(Bg)) {
         Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            Text(
-                "موزیک‌پلیر", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "موزیک‌پلیر", color = TextMain, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (hasAudio) {
+                    IconButton(onClick = { vm.loadLibrary(force = true) }) {
+                        Icon(Icons.Default.Refresh, "بارگذاری دوباره لیست", tint = TextDim)
+                    }
+                }
+            }
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 singleLine = true,
@@ -241,7 +259,7 @@ private fun PlayerApp(vm: PlayerViewModel = viewModel()) {
                     vm.loading && vm.tracks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Accent)
                     }
-                    vm.tracks.isEmpty() -> CenterMessage("آهنگی روی گوشی پیدا نشد.", "بارگذاری دوباره") { vm.loadLibrary() }
+                    vm.tracks.isEmpty() -> CenterMessage("آهنگی روی گوشی پیدا نشد.", "بارگذاری دوباره") { vm.loadLibrary(force = true) }
                     filtered.isEmpty() -> CenterMessage("چیزی پیدا نشد.", null) {}
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         items(filtered, key = { it.id }) { t ->
