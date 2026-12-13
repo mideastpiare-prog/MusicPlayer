@@ -1,7 +1,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path
-        android:fillColor="#4FC3F7"
-        android:pathData="M60,30 L60,60.5 C58.2,59.5 56.2,59 54,59 C48.5,59 44,62.6 44,67 C44,71.4 48.5,75 54,75 C59.5,75 64,71.4 64,67 L64,41 L76,38 L76,30 Z"/>
+    <!-- music note, about 40 of 108 units tall and centred (safe zone is the middle 66) -->
+    <group
+        android:scaleX="2.2" android:scaleY="2.2"
+        android:translateX="29.8" android:translateY="27.6">
+        <path
+            android:fillColor="#4FC3F7"
+            android:pathData="M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55c-2.21,0 -4,1.79 -4,4s1.79,4 4,4s4,-1.79 4,-4V7h4V3H12z"/>
+    </group>
 </vector>

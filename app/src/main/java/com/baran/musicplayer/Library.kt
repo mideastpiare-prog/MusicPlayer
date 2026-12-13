@@ -13,7 +13,8 @@ data class Track(
     val album: String,
     val durationMs: Long,
     val albumId: Long,
-    val uri: Uri
+    val uri: Uri,
+    val dateAdded: Long = 0L
 ) {
     val mediaId: String get() = id.toString()
 }
@@ -32,7 +33,8 @@ object MusicLibrary {
             MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.ALBUM_ID
+            MediaStore.Audio.Media.ALBUM_ID,
+            MediaStore.Audio.Media.DATE_ADDED
         )
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= 10000"
         val out = ArrayList<Track>()
@@ -46,6 +48,7 @@ object MusicLibrary {
                 val iAlbum = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
                 val iDur = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                 val iAlbumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+                val iAdded = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 while (c.moveToNext()) {
                     val id = c.getLong(iId)
                     val artist = c.getString(iArtist).orEmpty()
@@ -56,16 +59,21 @@ object MusicLibrary {
                         album = c.getString(iAlbum).orEmpty(),
                         durationMs = c.getLong(iDur),
                         albumId = c.getLong(iAlbumId),
-                        uri = ContentUris.withAppendedId(collection, id)
+                        uri = ContentUris.withAppendedId(collection, id),
+                        dateAdded = c.getLong(iAdded)
                     )
                 }
             }
         } catch (e: Exception) {
             // permission taken back or the media database refused the query: show what we have
         }
-        // sorted here, because newer Android versions reject "COLLATE LOCALIZED" in the query and crash
+        // newest first (by the time the file was added to the phone); sorted here because newer
+        // Android versions reject some sort tokens in the query. Same-time files keep a stable A-Z order.
         val collator = java.text.Collator.getInstance(java.util.Locale("fa"))
-        out.sortWith { a, b -> collator.compare(a.title, b.title) }
+        out.sortWith { a, b ->
+            val byDate = b.dateAdded.compareTo(a.dateAdded)
+            if (byDate != 0) byDate else collator.compare(a.title, b.title)
+        }
         return out
     }
 }
