@@ -80,10 +80,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (loading) return
         loading = true
         viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) { MusicLibrary.load(getApplication()) }
-            tracks = list
-            loading = false
-            controller?.let { sync(it) }
+            try {
+                tracks = withContext(Dispatchers.IO) { MusicLibrary.load(getApplication()) }
+                controller?.let { sync(it) }
+            } catch (e: Exception) {
+                // keep the old list instead of crashing
+            } finally {
+                loading = false
+            }
         }
     }
 

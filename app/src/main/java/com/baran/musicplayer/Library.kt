@@ -38,8 +38,7 @@ object MusicLibrary {
         val out = ArrayList<Track>()
         try {
             context.contentResolver.query(
-                collection, projection, selection, null,
-                "${MediaStore.Audio.Media.TITLE} COLLATE LOCALIZED ASC"
+                collection, projection, selection, null, null
             )?.use { c ->
                 val iId = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                 val iTitle = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -61,9 +60,12 @@ object MusicLibrary {
                     )
                 }
             }
-        } catch (e: SecurityException) {
-            // permission was taken back; show an empty list
+        } catch (e: Exception) {
+            // permission taken back or the media database refused the query: show what we have
         }
+        // sorted here, because newer Android versions reject "COLLATE LOCALIZED" in the query and crash
+        val collator = java.text.Collator.getInstance(java.util.Locale("fa"))
+        out.sortWith { a, b -> collator.compare(a.title, b.title) }
         return out
     }
 }
